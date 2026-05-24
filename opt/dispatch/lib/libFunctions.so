@@ -1,3 +1,48 @@
+saveObjectToFile = function(saveObject, filePath, fileName)
+    outputString = ""
+    for attribute in saveObject.get_attributes
+        outputString = outputString + attribute.name + ":" + attribute.key + ","
+    end for
+        file_append(filePath, fileName, outputString)
+end function
+
+// Extract the text between the first or last found indexes of the given start and end strings        
+// @description **Description:** Extract the text between the first found bold tag by default,
+// @description or the last found bold tag when `searchFromEnd` is true.
+// @description ---
+// @description **Parameters:**
+// @param {string} [tagStart = "<b>"]
+// @description `tagStart`:`string` The starting tag to search for.
+// @param {string} [tagEnd = "</b>"]
+// @description `tagEnd`:`string` The ending tag to search for.
+// @param {boolean} [searchFromEnd = false]
+// @description `searchFromEnd`:`boolean` If true, extract from the last occurrence instead of the first.
+// @description ---
+// @return {string or null}
+// @example newString = "<b>0x53C737</b>"
+// @example result = newString.extract("<b>", "</b>")
+// @example print(result); // Output: 0x53C737
+string.extract = function(tagStart = "<b>", tagEnd = "</b>", searchFromEnd = false)
+    if searchFromEnd == false then
+        locals.startIndex = self.indexOf(tagStart) + tagStart.len
+        locals.endIndex   = self.indexOf(tagEnd) - (tagEnd.len - tagStart.len) + 1
+        return slice(self, locals.startIndex, locals.endIndex)
+    end if
+
+    locals.endIndex   = self.lastIndexOf(tagEnd)
+    locals.startIndex = self.lastIndexOf(tagStart) + tagStart.len
+    return slice(self, locals.startIndex, locals.endIndex)
+end function
+
+
+// @startuml
+    // start
+    // :<color:purple>startIndex = tagStart</color>;
+    // :<color:purple>endIndex = tagEnd</color>;
+    // :<color:green>return slice(self, startIndex, endIndex)</color>;
+    // stop
+    // @enduml        
+
 // Get Inbox Messages
 // @description **Description:**
 // @description Logs into the mail account and fetches inbox messages.
@@ -5,13 +50,12 @@
 //
 // @description **Parameters:**
 // @param {string} [mailAddress]
-// @description - `mailAddress`:`string` | Optional. Defaults to `user_mail_address`
-// @param {string} [mailPass]
-// @description - `mailPass`:`string` | Optional. Defaults to `"mailpass"`
+// @description - `mailAddress`:`string` | Optional. Defaults to `user_mail_address`.
+// @param {string} mailPass
+// @description - `mailPass`:`string` | Required. Mail account password.
 //
 // @description **Parameter Defaults:**
 // @description - `mailAddress`:`user_mail_address`
-// @description - `mailPass`:`"mailpass"`
 //
 // @description **Return:**
 // @return {list<object>}
@@ -19,12 +63,12 @@
 // @description - `.id`:`<string>` The email id
 // @description - `.from`:`<string>` The sender email address
 // @description - `.subject`:`<string>` The email subject
-// @description - `.body`:`list<string>` The email message
+// @description - `.body`:`list<string>` The email message lines
 // @description - `.contract`:`<boolean>` Is email a mission
 // @description - `.type` :`<string>` | `<null>` If mission, what type
-// @description - `.target_wan`:`<string>` | `<null>` Target Wan IP
-// @description - `.target_lan`:`<string>` | `<null>` Target Lan IP
-// @description - `.target_user`:`<string>` | `<null>` Target Username
+// @description - `.target_wan`:`<string>` | `<null>` Target WAN IP
+// @description - `.target_lan`:`<string>` | `<null>` Target LAN IP
+// @description - `.target_user`:`<string>` | `<null>` Target username
 //
 // @description **Author:** Svarii
 // @description **Version:** 0.0.1
@@ -40,13 +84,12 @@
             rawEmailStringList = metaMail.fetch
             for emailString in rawEmailStringList
 				emailDetails = {"classID":"emailDetails", "id":"", "from":"", "subject":"", "summary":"", "body":"", "contract":true, "type":null, "target_wan":null, "target_lan":null, "target_user":null}
-                //TODO: Add Mission type detection
                 //TODO: ADD .targetWAN , .targetLAN , .targetUser , .targetFile?
 				emailDataItems = split(emailString.trim, char(10))
 				emailDetails.id = slice(emailDataItems[0], emailDataItems[0].indexOf(": ") + 2)
 				emailDetails.from = slice(emailDataItems[1], emailDataItems[1].indexOf(": ") + 2)
-				emailDetails.subject = slice(emailDataItems[2], emailDataItems[2].indexOf(": ") + 2)
-				emailDetails.body = emailDataItems[3:]
+				emailDetails.subject = slice(emailDataItems[2], emailDataItems[2].indexOf(": ") + 2).trim
+				emailDetails.body = metaMail.read(emailDetails.id).split(char(10))[3:]
                 emailDetails.summary = slice(emailDataItems[3], 0, emailDetails.body.indexOf(". "))
                 if emailDetails.summary.indexOf("academic") > 0 then
                     emailDetails.type = "Academic"
@@ -68,29 +111,26 @@
                 end if                
                 if emailDetails.summary.indexOf("watching you for a while") > 0 then
                     emailDetails.type = "Agent"
-                end if                
+                end if
 				if not emailDetails.subject == "Mission Contract" then emailDetails.contract = false
-				emailDetailList.push(emailDetails)
-                        splitLines = emailString.split("\. ")
-                        for lines in splitLines
-                            if lines.indexOf("record to modify belongs to: ") > 0 then
-                                targetUser = line.extract("<b>", "</b>")
-                            end if                            
-                            if lines.indexOf("credentials of the user") > 0 or lines.indexOf("belongs to:") > 0 then
-                                emailDetails.target_user = lines.extract("<b>", "</b>")
-                            end if 
-                            if lines.indexOf("where the database is located") > 0 then
-                                emailDetails.target_wan = lines.extract("<b>", "</b>")                            
-                            else if lines.indexOf("he victim's") > 0 and lines.indexOf("local IP") > 0 then
-                                emailDetails.target_lan = lines.extract("<b>", "</b>")
-                            end if
-                            if lines.indexOf("of the victim") > 0 then
-                                emailDetails.target_wan = lines.extract("<b>", "</b>")                       
-                            end if                    
-                            if lines.indexOf("any user on the remote machine") > 0 then
-                                emailDetails.target_user = "Any"
-                            end if                               
-                        end for                        
+                for sentence in emailDetails.body
+                    if sentence.indexOf("record to modify belongs to: ") > 0 then
+                        emailDetails.target_user = sentence.extract("<b>", "</b>")
+                    end if                        
+                    if sentence.indexOf("credentials of the user") > 0 or sentence.indexOf("belongs to:") > 0 then
+                        emailDetails.target_user = sentence.extract("<b>", "</b>")
+                    end if 
+                    if sentence.indexOf("local IP") > 0 then
+                        emailDetails.target_lan = sentence.extract("<b>", "</b>")
+                    end if
+                    if sentence.indexOf("public IP") > 0 then
+                        emailDetails.target_wan = sentence.extract("<b>", "</b>")                       
+                    end if                    
+                    if sentence.indexOf("any user on the remote machine") > 0 then
+                        emailDetails.target_user = "Any"
+                    end if
+                end for
+                emailDetailList.push(emailDetails)
             end for
             return emailDetailList
         else
@@ -301,7 +341,7 @@ end function
 fetch_whois = function(routerPublicIPAddress)
 	if not is_lan_ip(locals.routerPublicIPAddress) == true then
 		if is_valid_ip(routerPublicIPAddress) then
-			locals.whoisInfo = {"classID":"whoisInfo", "admin":"", "domain":"", "email":"", "network":"", "phone":"", "error":null}
+			locals.whoisInfo = {"classID":"whoisInfo","admin":null,"domain":null,"email":null,"network":null,"phone":null,"error":null}
 			locals.what = split(whois(locals.routerPublicIPAddress), "\n")
 			locals.whoisInfo.domain = str(split(locals.what[0], ":")[1]).trim
 			locals.whoisInfo.admin = str(split(locals.what[1], ":")[1]).trim
