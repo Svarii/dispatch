@@ -25,7 +25,7 @@
 //Initalize Program
     clear_screen
     // Program info / login
-        outputBuffer.push("Phoenix 1.0")
+        outputBuffer.push("Dispatch 1.0")
         outputBuffer.push("Mission Hacking Assistant")
         outputBuffer.push("******************************")
             for line in outputBuffer
