@@ -5,6 +5,157 @@
     import_code("/opt/dispatch/lib/libList.so")
     import_code("/opt/dispatch/lib/libFunctions.so")
 
+// Extract the text between the first or last found indexes of the given start and end strings        
+// @description **Description:** Extract the text between the first found bold tag by default,
+// @description or the last found bold tag when `searchFromEnd` is true.
+// @description ---
+// @description **Parameters:**
+// @param {string} [tagStart = "<b>"]
+// @description `tagStart`:`string` The starting tag to search for.
+// @param {string} [tagEnd = "</b>"]
+// @description `tagEnd`:`string` The ending tag to search for.
+// @param {boolean} [searchFromEnd = false]
+// @description `searchFromEnd`:`boolean` If true, extract from the last occurrence instead of the first.
+// @description ---
+// @return {string or null}
+// @example newString = "<b>0x53C737</b>"
+// @example result = newString.extract("<b>", "</b>")
+// @example print(result); // Output: 0x53C737
+string.extract = function(tagStart = "<b>", tagEnd = "</b>", searchFromEnd = false)
+    if searchFromEnd == false then
+        locals.startIndex = self.indexOf(tagStart) + tagStart.len
+        locals.endIndex   = self.indexOf(tagEnd) - (tagEnd.len - tagStart.len) + 1
+        return slice(self, locals.startIndex, locals.endIndex)
+    end if
+
+    locals.endIndex   = self.lastIndexOf(tagEnd)
+    locals.startIndex = self.lastIndexOf(tagStart) + tagStart.len
+    return slice(self, locals.startIndex, locals.endIndex)
+end function
+
+
+    // Returns List of Objects containing exploit data
+    // @description **Description:**
+    // @description Scan a library with metaxploit.scan_address using a list of provided vulnerable addresses and return a list of objects containing exploit(s) requirments
+    // @description ---
+    //
+    // @description **Parameters:**
+    // @param {list<string>} targetAddressList
+    // @description - `targetAddressList`:`list<string>` List of target memory addressess
+    // @param {MetaLib} metaLibObject
+    // @description - `map`:`metaLibObject` A MetaLib Object
+    // @param {MetaxploitLib} metaxploitObject
+    // @description - `map`:`metaxploitLib` A MetaxploitLib Object
+    //
+    // @description **Parameter Defaults:**
+    // @description - `none`
+    //
+    // @description **Return:**
+    // @return {list<maps>}
+    // @description `list<maps>`:`<exploitRequirements>`
+    // @description - - `.address`
+    // @description - - `.variable`
+    // @description - - `.cra`
+    // @description - - `.cua`
+    // @description - - `.cga`
+    // @description - - `.rpf`
+    // @description - - `.rur`
+    // @description - - `.version`
+    // @description ---
+    //    
+    // @description **Requires:**
+    // @description - `function`:`unsafe_check_list()`@`version`:`0.0.1` or higher
+    // @description - `method`:`list.crop`@`version`:`0.0.1` or higher
+    // @description ---
+    //
+    // @description **Author:** Svarii
+    // @description **Version:** 0.0.1
+    // @description ---
+    //
+    // @description ***footnotes***   
+    // @description Parameters are not checked for validity   
+    // @description ---
+    //
+    // @example scanLibLocation = "/lib/aptclient.so"
+    // @example metaxLocation = "/lib/metaxploit.so"
+    // @example metax = include_lib(metaxLocation)
+    // @example
+    // exploitAddressList = find_exploitable_addresses(scanLibLocation, metax)
+    // @example
+    // exploitReq = fetch_exploit_requirements(exploitAddressList, libLocation, metax)
+    // @example
+    // print exploitReq[0].address + ":" + exploitReq[0].variable //prints values to be used with metaxploit.scan_address
+fetch_exploit_requirements = function(targetAddressString, metaLibObject, metaxploitObject)
+    locals.metax = locals.metaxploitObject
+    locals.metaLib = locals.metaLibObject
+    locals.allExploitData = []
+    locals.scanResults = locals.metax.scan_address(locals.metaLib, targetAddressString)
+    locals.unsafeCheckLists = (unsafe_check_list(locals.scanResults)).crop
+    for unsafeCheck in locals.unsafeCheckLists
+            locals.exploits = {"classID": "exploitRequirements", "version":version, "address": targetAddressString, "variable": locals.unsafeCheck.extract, "cra": false, "cga": false, "cua": false, "rur": 0, "rpf": 0}
+            if not locals.unsafeCheck.indexOf("Checking root active") then
+                locals.exploits.cra = false
+            else
+                locals.exploits.cra = true
+            end if
+            if not locals.unsafeCheck.indexOf("Checking an active user") then
+                locals.exploits.cua = false
+            else
+                locals.exploits.cua = true
+            end if
+            if not locals.unsafeCheck.indexOf("Checking guest active") then
+                locals.exploits.cga = false
+            else
+                locals.exploits.cga = true
+            end if
+                locals.unsafeCheckItems = split(locals.unsafeCheck, char(10))
+                locals.unsafeCheckHeader = locals.unsafeCheckItems[0]
+                for unsafeItem in locals.unsafeCheckItems
+                    if not locals.unsafeItem.indexOf("to ", ".") == null then
+                        if not locals.unsafeItem.indexOf("registered users") == null then
+                            locals.exploits.rur = to_int((locals.unsafeItem.extract("to ", ".")).remove_char_last)
+                        end if  
+                        if not locals.unsafeItem.indexOf("port forwarding") == null then
+                            locals.portForwards = locals.unsafeItem.remove(" port forwarding configured from router to the target computer.")
+                            locals.exploits.rpf = to_int(((locals.unsafeItem.remove(" port forwarding configured from router to the target computer.")).remove("* ")))
+                        end if						
+                    end if
+                end for
+            locals.exploits.version = locals.metaLib.version
+            locals.allExploitData.push(locals.exploits)
+        end for
+    return locals.allExploitData
+end function
+// @startuml
+// title <color:purple>ExploitRequirements Class Diagram</color>
+//
+// class ExploitRequirements {
+//   .. <color:blue>Patch Status</color> ..
+//   + is_patched : boolean
+//
+//   .. <color:blue>Target Info</color> ..
+//   + address : string
+//   + variable : string
+//   + version : string
+//
+//   .. <color:blue>Activation Checks</color> ..
+//   + cra : boolean     // root active
+//   + cua : boolean     // user active
+//   + cga : boolean     // guest active
+//
+//   .. <color:blue>Thresholds</color> ..
+//   + rur : number      // required users registered
+//   + rpf : number      // required port forwards
+// }
+//
+// note right of ExploitRequirements
+//   * Defines conditions needed for exploit deployment
+//   * Includes patch status and system role activity
+//   * Thresholds must be met for successful trigger
+// end note
+//
+// @enduml
+
 //Declare Variables
     whoisFromCache = false
     routerFromCache = false
@@ -80,7 +231,26 @@
                 if inboxSelectionIndex > (inboxObjectList.len - 1) then inboxSelectionIndex = (inboxObjectList.len - 1)
             else if userInput == "Tab" then
                 selectedPortIndex = selectedPortIndex + 1
-                if selectedPortIndex > outputPortList.len - 1 then selectedPortIndex = 0
+                if selectedPortIndex > outputPortList.len - 1 then selectedPortIndex = -1
+            end if
+            if outputPortList.len > 0 then
+                targetPort = to_int(slice(outputPortList[selectedPortIndex],outputPortList[selectedPortIndex].indexOf(":") + 1, outputPortList[selectedPortIndex].indexOf(" ")))
+            end if
+            if selectedPortIndex == -1 then targetPort = 0
+            if userInput == "End" then //get netsession
+                exploitAddresses = get_exploit_address_list(targetIP, Metax, true, targetPort)
+                if exploitAddresses.len > 0 then
+                    netSession = Metax.net_use(targetIP, targetPort)
+                    metaLib = netSession.dump_lib
+                    for exploitAddress in exploitAddresses
+                        exploitReqList = fetch_exploit_requirements(exploitAddress, metaLib, Metax)
+                            for exploitReq in exploitReqList
+                                print(exploitReq.address)
+                                print(exploitReq.variable)
+                            end for
+                    end for
+                end if
+                wait(10)
             end if
             targetIP = inboxObjectList[inboxSelectionIndex].target_wan
             targetLanIP = inboxObjectList[inboxSelectionIndex].target_lan
