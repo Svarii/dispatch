@@ -1,15 +1,22 @@
 //Import libraries
-    import_code("/opt/phoenix/lib/libTextMeshPro.so")
-    import_code("/opt/phoenix/lib/libMath.so")
-    import_code("/opt/phoenix/lib/libMap.so")
-    import_code("/opt/phoenix/lib/libList.so")
-    import_code("/opt/phoenix/lib/libFunctions.so")
+    import_code("/opt/dispatch/lib/libTextMeshPro.so")
+    import_code("/opt/dispatch/lib/libMath.so")
+    import_code("/opt/dispatch/lib/libMap.so")
+    import_code("/opt/dispatch/lib/libList.so")
+    import_code("/opt/dispatch/lib/libFunctions.so")
 
 //Declare Variables
+    whoisFromCache = false
+    routerFromCache = false
+    netsessionFromCache = false
+    cacheRouter = {}
+    cacheWhois = {}
+    cacheNetSession = {}
     outputBuffer = []
     inboxMenu = []
     mailIDList = []
     outputPortList = []
+    portListSelection = []
     inboxSelectionIndex = 0
     exploitSelectionIndex = -1
     selectedPortIndex = -1
@@ -59,90 +66,156 @@
                 //end if
                 //end if
             end for
-            
-while not userInput == "Escape"
-    if userInput == "UpArrow" then
-        inboxSelectionIndex = inboxSelectionIndex - 1
-        if inboxSelectionIndex < 0 then inboxSelectionIndex = 0
-    else if userInput == "DownArrow" then
-        inboxSelectionIndex = inboxSelectionIndex + 1
-        if inboxSelectionIndex > (inboxObjectList.len - 1) then inboxSelectionIndex = (inboxObjectList.len - 1)
-    end if
-    targetIP = inboxObjectList[inboxSelectionIndex].target_wan
-    targetLan = inboxObjectList[inboxSelectionIndex].target_lan
-    targetUser = inboxObjectList[inboxSelectionIndex].target_user
-    //Generate HUD Data
-        hudMenu = "WAN: " + str(targetIP).bold.color("Fuchsia") + char(09)
-        if is_valid_ip(targetIP) then
-            targetData = fetch_whois(targetIP)
-            targetRouter = get_router(targetIP)
-        end if
+//Start Program
+    while not userInput == "Escape"
+        hudMenu = "[F1]Inbox    [F2]Libraries   [F3]Cache   [F4]Logs    [F5]    [->]Scan    [End]Exploit" + char(10) + "_"*115 + char(10)
+        if userInput == "F1" then viewpoint = "inbox"
+        if userInput == "F2" then viewpoint = "locallibs"
+        if viewpoint == "inbox" then
+            if userInput == "UpArrow" then
+                inboxSelectionIndex = inboxSelectionIndex - 1
+                if inboxSelectionIndex < 0 then inboxSelectionIndex = 0
+            else if userInput == "DownArrow" then
+                inboxSelectionIndex = inboxSelectionIndex + 1
+                if inboxSelectionIndex > (inboxObjectList.len - 1) then inboxSelectionIndex = (inboxObjectList.len - 1)
+            else if userInput == "Tab" then
+                selectedPortIndex = selectedPortIndex + 1
+                if selectedPortIndex > outputPortList.len - 1 then selectedPortIndex = 0
+            end if
+            targetIP = inboxObjectList[inboxSelectionIndex].target_wan
+            targetLanIP = inboxObjectList[inboxSelectionIndex].target_lan
+            targetUser = inboxObjectList[inboxSelectionIndex].target_user
+            //Generate HUD Data
+            targetData = null
+            targetRouter = null
+            routerPortData = null
+            routerPort = null
+            outputPortList = []
+            portListSelection = []
+            if is_valid_ip(targetIP) then
+                // WHOIS cache
+                if not cacheWhois.hasIndex(targetIP) then
+                    targetData = fetch_whois(targetIP)
+                    cacheWhois.push(targetIP)
+                    cacheWhois[targetIP] = targetData
+                    whoisFromCache = false
+                else
+                    targetData = cacheWhois[targetIP]
+                    whoisFromCache = true
+                end if
+
+                // ROUTER cache
+                if not cacheRouter.hasIndex(targetIP) then
+                    targetRouter = get_router(targetIP)
+                    cacheRouter.push(targetIP)
+                    cacheRouter[targetIP] = targetRouter
+                    routerFromCache = false
+                else
+                    targetRouter = cacheRouter[targetIP]
+                    routerFromCache = true
+                end if
+            end if
+
+            // if no WHOIS data, use safe fallback object
+            if not targetData then
+                targetData = {"classID":"whoisInfo","admin":"","domain":"[ UNKNOWN ]","email":"","network":"[ UNKNOWN ]","phone":"","error":"No WHOIS data"}
+            end if
+                if whoisFromCache == true then fromCache_whois = "LimeGreen"
+                if whoisFromCache == false then fromCache_whois = "Red"
+
+                if routerFromCache == true then fromCache_router = "LimeGreen"
+                if routerFromCache == false then fromCache_router = "Red"                
+                hudMenu = hudMenu + "Whois Cache: ".color(fromCache_whois) + cacheWhois.len + char(09) + "Router Cache: ".color(fromCache_router) + cacheRouter.len + char(10)
+                hudMenu = hudMenu + "_"*115 + char(10)
+            hudMenu = hudMenu + "WAN: " + str(targetIP).bold.color("Fuchsia") + char(09)
+
             hudMenu = hudMenu + "Domain: ".pos("15em") + targetData.domain.color("Aquamarine") + char(09)
-            hudMenu = hudMenu + "Network: ".pos("35em") + targetData.network + char(10)    
+            hudMenu = hudMenu + "Network: ".pos("35em") + targetData.network + char(10)
             hudMenu = hudMenu + "LAN: " + targetLanIP + char(09)
             hudMenu = hudMenu + "Admin: ".pos("15em") + targetData.admin.color("Aquamarine") + char(09)
             hudMenu = hudMenu + "eMail: ".pos("35em") + targetData.email.color("Aquamarine") + char(09)
             hudMenu = hudMenu + "Phone: ".pos("60em") + "+" + slice(targetData.phone, 0, 2) + " " + slice(targetData.phone, 2, 5) + "-" + slice(targetData.phone, 5, 9) + char(10)
+
             hudMenu = hudMenu + "_"*115 + char(10)
             hudMenu = hudMenu + "User: " + targetUser + char(09)
-            hudMenu = hudMenu + "Router: ".pos("15em") + targetRouter.bssid_name + char(09)
-            hudMenu = hudMenu + "Name: ".pos("35em") + targetRouter.essid_name + char(09)
-            hudMenu = hudMenu + "Version: ".pos("60em") + targetRouter.kernel_version.color("Aquamarine") + char(10)
-            hudMenu = hudMenu + "Local IP: ".pos("15em") + targetRouter.local_ip + char(09)
-            hudMenu = hudMenu + "Public IP: ".pos("35em") + targetRouter.public_ip.color("Fuchsia") + char(10)
-            hudMenu = hudMenu + "Firewall: ".pos("15em") + targetRouter.firewall_rules + char(10)
+
+            // only draw router section if we actually have a router object
+            if targetRouter then
+                hudMenu = hudMenu + "Router: ".pos("15em") + targetRouter.bssid_name + char(09)
+                hudMenu = hudMenu + "Name: ".pos("35em") + targetRouter.essid_name + char(09)
+                hudMenu = hudMenu + "Version: ".pos("60em") + targetRouter.kernel_version.color("Aquamarine") + char(10)
+                hudMenu = hudMenu + "Local IP: ".pos("15em") + targetRouter.local_ip + char(09)
+                hudMenu = hudMenu + "Public IP: ".pos("35em") + targetRouter.public_ip.color("Fuchsia") + char(10)
+                hudMenu = hudMenu + "Firewall: ".pos("15em") + targetRouter.firewall_rules + char(10)
+
+                outputBuffer.push("Router Ports".underline.bold)
+                routerPortData = []
+                    for routerPort in targetRouter.used_ports
+                        if routerPort.is_closed then
+                            routerPortData.push((char(09) + routerPort.get_lan_ip.color("WhiteSmoke") + ":" + routerPort.port_number + " ").color("Red") + targetRouter.port_info(routerPort))
+                        else
+                            routerPortData.push((char(09) + routerPort.get_lan_ip.color("WhiteSmoke") + ":" + routerPort.port_number + " ").color("LimeGreen") + targetRouter.port_info(routerPort))
+                        end if
+                        if routerPort.port_number == 25 or targetRouter.port_info(routerPort).indexOf("smtp") > 0 then
+                            if not smtpUserList then
+                                smtpUserList = Crypto.smtp_user_list(targetRouter.public_ip, routerPort.port_number)
+                            else if smtpUserList then
+                                for userName in Crypto.smtp_user_list(targetRouter.public_ip, routerPort.port_number)
+                                    smtpUserList.push(userName)
+                                end for
+                            end if                
+                        end if
+                    end for
+            //Generate Port Data for HUD            
+                portListSelection = highlight_list(routerPortData, selectedPortIndex, "#7B68EE2D", "#BC8F8F")        
+                for portListItem in portListSelection
+                    outputPortList.push(portListItem.trim)
+                end for
+            end if
             hudMenu = hudMenu + "_"*115 + char(10)
-            outputBuffer.push("Router Ports".underline.bold)
-            routerPortData = []
-            for routerPort in targetRouter.used_ports
-                if routerPort.is_closed then
-                    routerPortData.push((char(09) + routerPort.get_lan_ip.color("WhiteSmoke") + ":" + routerPort.port_number + " ").color("Red") + targetRouter.port_info(routerPort))
-                else
-                    routerPortData.push((char(09) + routerPort.get_lan_ip.color("WhiteSmoke") + ":" + routerPort.port_number + " ").color("LimeGreen") + targetRouter.port_info(routerPort))
-                end if
-                if routerPort.port_number == 25 or targetRouter.port_info(routerPort).indexOf("smtp") > 0 then
-                    if not smtpUserList then
-                        smtpUserList = Crypto.smtp_user_list(targetRouter.public_ip, routerPort.port_number)
-                    else if smtpUserList then
-                        for userName in Crypto.smtp_user_list(targetRouter.public_ip, routerPort.port_number)
-                            smtpUserList.push(userName)
-                        end for
-                    end if                
-                end if
+            // Keep selection inside visible window
+            if inboxSelectionIndex < scrollOffset then
+                scrollOffset = inboxSelectionIndex
+            end if
+            if inboxSelectionIndex >= scrollOffset + visibleInboxCount then
+                scrollOffset = inboxSelectionIndex - visibleInboxCount + 1
+            end if
+            // Build sliced inbox list
+            visibleInbox = []
+            for i in range(scrollOffset, scrollOffset + visibleInboxCount - 1)
+                if i >= inboxMenu.len then break
+                visibleInbox.push(inboxMenu[i])
             end for
-    //Generate Port Data for HUD            
-        portListSelection = highlight_list(routerPortData, selectedPortIndex, "#7B68EE2D", "#BC8F8F")        
-        for portListItem in portListSelection
-            outputPortList.push(portListItem)
-        end for
-
-    // Keep selection inside visible window
-    if inboxSelectionIndex < scrollOffset then
-        scrollOffset = inboxSelectionIndex
-    end if
-    if inboxSelectionIndex >= scrollOffset + visibleInboxCount then
-        scrollOffset = inboxSelectionIndex - visibleInboxCount + 1
-    end if
-    // Build sliced inbox list
-    visibleInbox = []
-    for i in range(scrollOffset, scrollOffset + visibleInboxCount - 1)
-        if i >= inboxMenu.len then break
-        visibleInbox.push(inboxMenu[i])
-    end for
-    // Local index inside visible window
-    localSelection = inboxSelectionIndex - scrollOffset
-    // Use your existing highlighter
-    print(hudMenu, true)
-    displayInbox = highlight_list(visibleInbox, localSelection, "#7B68EE2D", "#BC8F8F")
-             print((str("from").pos("1em") + str("target_wan").pos("25em") + str("target_lan").pos("35em") +  str("target_user").pos("45em") + str("Type").pos("60em")).mark("#7B68EE2C"), true)
-    for output in displayInbox
-        print(output, true)
-    end for
-        print(inboxObjectList[inboxSelectionIndex].body, true)    
-    userInput = user_input("", false, true)
-    wait(0.1)
-end while
-
-
-
-
+            // Local index inside visible window
+            localSelection = inboxSelectionIndex - scrollOffset
+            // Use your existing highlighter
+            print(hudMenu, true)
+            if portListSelection then 
+                for portItem in portListSelection
+                    print portItem
+                end for
+            end if
+            displayInbox = highlight_list(visibleInbox, localSelection, "#7B68EE2D", "#BC8F8F")
+                    print("_"*115 + char(10), true)
+                    print((str("from").pos("1em") + str("target_wan").pos("25em") + str("target_lan").pos("35em") +  str("target_user").pos("45em") + str("Type").pos("60em")).mark("#7B68EE2C"), true)
+            for output in displayInbox
+                print(output, true)
+            end for
+                print("_"*115 + char(10), true)
+                for line in inboxObjectList[inboxSelectionIndex].body
+                    for lines in line.split("\. ")
+                        if line.len > 0 then
+                            print(lines + ".", true)
+                        end if
+                    end for
+                end for
+        end if
+        if viewpoint == "locallibs" then
+            fileList = get_shell.host_computer.File("/lib").get_files
+            for file in fileList
+                print(file.name, true)
+            end for
+        end if
+            userInput = user_input("", false, true)
+            wait(0.1)        
+    end while
