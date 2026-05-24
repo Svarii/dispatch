@@ -1,0 +1,1491 @@
+// Get Inbox Messages
+// @description **Description:**
+// @description Logs into the mail account and fetches inbox messages.
+// @description ---
+//
+// @description **Parameters:**
+// @param {string} [mailAddress]
+// @description - `mailAddress`:`string` | Optional. Defaults to `user_mail_address`
+// @param {string} [mailPass]
+// @description - `mailPass`:`string` | Optional. Defaults to `"mailpass"`
+//
+// @description **Parameter Defaults:**
+// @description - `mailAddress`:`user_mail_address`
+// @description - `mailPass`:`"mailpass"`
+//
+// @description **Return:**
+// @return {list<object>}
+// @description `list<map>`:`emailDetails`
+// @description - `.id`:`<string>` The email id
+// @description - `.from`:`<string>` The sender email address
+// @description - `.subject`:`<string>` The email subject
+// @description - `.body`:`list<string>` The email message
+// @description - `.contract`:`<boolean>` Is email a mission
+// @description - `.type` :`<string>` | `<null>` If mission, what type
+// @description - `.target_wan`:`<string>` | `<null>` Target Wan IP
+// @description - `.target_lan`:`<string>` | `<null>` Target Lan IP
+// @description - `.target_user`:`<string>` | `<null>` Target Username
+//
+// @description **Author:** Svarii
+// @description **Version:** 0.0.1
+// @description ---
+//
+// @example inbox = fetch_inbox("user@example.com", "mypassword")
+// @example print inbox[0].subject
+    fetch_inbox = function(mailAddress = user_mail_address, mailPass = null)
+        if mailPass == null then return null
+            locals.metaMail = mail_login(locals.mailAddress, locals.mailPass)
+        if typeof(metaMail) == "MetaMail" then
+			emailDetailList = []
+            rawEmailStringList = metaMail.fetch
+            for emailString in rawEmailStringList
+				emailDetails = {"classID":"emailDetails", "id":"", "from":"", "subject":"", "summary":"", "body":"", "contract":true, "type":null, "target_wan":null, "target_lan":null, "target_user":null}
+                //TODO: Add Mission type detection
+                //TODO: ADD .targetWAN , .targetLAN , .targetUser , .targetFile?
+				emailDataItems = split(emailString.trim, char(10))
+				emailDetails.id = slice(emailDataItems[0], emailDataItems[0].indexOf(": ") + 2)
+				emailDetails.from = slice(emailDataItems[1], emailDataItems[1].indexOf(": ") + 2)
+				emailDetails.subject = slice(emailDataItems[2], emailDataItems[2].indexOf(": ") + 2)
+				emailDetails.body = emailDataItems[3:]
+                emailDetails.summary = slice(emailDataItems[3], 0, emailDetails.body.indexOf(". "))
+                if emailDetails.summary.indexOf("academic") > 0 then
+                    emailDetails.type = "Academic"
+                end if
+                if emailDetails.summary.indexOf("credentials") > 0 then
+                    emailDetails.type = "Credentials"
+                end if
+                if emailDetails.summary.indexOf("police") > 0 then
+                    emailDetails.type = "Police"
+                end if
+                if emailDetails.summary.indexOf("get") > 0 then
+                    emailDetails.type = "Get"
+                end if
+                if emailDetails.summary.indexOf("delete") > 0 then
+                    emailDetails.type = "Delete"
+                end if
+                if emailDetails.summary.indexOf("corrput") > 0 then
+                    emailDetails.type = "Corrput"
+                end if                
+                if emailDetails.summary.indexOf("watching you for a while") > 0 then
+                    emailDetails.type = "Agent"
+                end if                
+				if not emailDetails.subject == "Mission Contract" then emailDetails.contract = false
+				emailDetailList.push(emailDetails)
+                        splitLines = emailString.split("\. ")
+                        for lines in splitLines
+                            if lines.indexOf("record to modify belongs to: ") > 0 then
+                                targetUser = line.extract("<b>", "</b>")
+                            end if                            
+                            if lines.indexOf("credentials of the user") > 0 or lines.indexOf("belongs to:") > 0 then
+                                emailDetails.target_user = lines.extract("<b>", "</b>")
+                            end if 
+                            if lines.indexOf("where the database is located") > 0 then
+                                emailDetails.target_wan = lines.extract("<b>", "</b>")                            
+                            else if lines.indexOf("he victim's") > 0 and lines.indexOf("local IP") > 0 then
+                                emailDetails.target_lan = lines.extract("<b>", "</b>")
+                            end if
+                            if lines.indexOf("of the victim") > 0 then
+                                emailDetails.target_wan = lines.extract("<b>", "</b>")                       
+                            end if                    
+                            if lines.indexOf("any user on the remote machine") > 0 then
+                                emailDetails.target_user = "Any"
+                            end if                               
+                        end for                        
+            end for
+            return emailDetailList
+        else
+            return null
+        end if
+    end function
+
+    // Returns List of Objects containing exploit data
+    // @description **Description:**
+    // @description Scan a library with metaxploit.scan_address using a list of provided vulnerable addresses and return a list of objects containing exploit(s) requirments
+    // @description ---
+    //
+    // @description **Parameters:**
+    // @param {list<string>} targetAddressList
+    // @description - `targetAddressList`:`list<string>` List of target memory addressess
+    // @param {MetaLib} metaLibObject
+    // @description - `map`:`metaLibObject` A MetaLib Object
+    // @param {MetaxploitLib} metaxploitObject
+    // @description - `map`:`metaxploitLib` A MetaxploitLib Object
+    //
+    // @description **Parameter Defaults:**
+    // @description - `none`
+    //
+    // @description **Return:**
+    // @return {list<maps>}
+    // @description `list<maps>`:`<exploitRequirements>`
+    // @description - - `.address`
+    // @description - - `.variable`
+    // @description - - `.cra`
+    // @description - - `.cua`
+    // @description - - `.cga`
+    // @description - - `.rpf`
+    // @description - - `.rur`
+    // @description - - `.version`
+    // @description ---
+    //    
+    // @description **Requires:**
+    // @description - `function`:`unsafe_check_list()`@`version`:`0.0.1` or higher
+    // @description - `method`:`list.crop`@`version`:`0.0.1` or higher
+    // @description ---
+    //
+    // @description **Author:** Svarii
+    // @description **Version:** 0.0.1
+    // @description ---
+    //
+    // @description ***footnotes***   
+    // @description Parameters are not checked for validity   
+    // @description ---
+    //
+    // @example scanLibLocation = "/lib/aptclient.so"
+    // @example metaxLocation = "/lib/metaxploit.so"
+    // @example metax = include_lib(metaxLocation)
+    // @example
+    // exploitAddressList = find_exploitable_addresses(scanLibLocation, metax)
+    // @example
+    // exploitReq = fetch_exploit_requirements(exploitAddressList, libLocation, metax)
+    // @example
+    // print exploitReq[0].address + ":" + exploitReq[0].variable //prints values to be used with metaxploit.scan_address
+fetch_exploit_requirements = function(targetAddressList, metaLibObject, metaxploitObject)
+    locals.metax = locals.metaxploitObject
+    locals.metaLib = locals.metaLibObject
+    locals.allExploitData = []
+    locals.scanResults = locals.metax.scan_address(locals.metaLib, targetAddressList)
+    locals.unsafeCheckLists = (unsafe_check_list(locals.scanResults)).crop
+    for unsafeCheck in locals.unsafeCheckLists
+            locals.exploits = {"classID": "exploitRequirements", "version":version, "address": targetAddressList, "variable": locals.unsafeCheck.extract, "cra": false, "cga": false, "cua": false, "rur": 0, "rpf": 0}
+            if not locals.unsafeCheck.indexOf("Checking root active") then
+                locals.exploits.cra = false
+            else
+                locals.exploits.cra = true
+            end if
+            if not locals.unsafeCheck.indexOf("Checking an active user") then
+                locals.exploits.cua = false
+            else
+                locals.exploits.cua = true
+            end if
+            if not locals.unsafeCheck.indexOf("Checking guest active") then
+                locals.exploits.cga = false
+            else
+                locals.exploits.cga = true
+            end if
+                locals.unsafeCheckItems = split(locals.unsafeCheck, char(10))
+                locals.unsafeCheckHeader = locals.unsafeCheckItems[0]
+                for unsafeItem in locals.unsafeCheckItems
+                    if not locals.unsafeItem.indexOf("to ", ".") == null then
+                        if not locals.unsafeItem.indexOf("registered users") == null then
+                            locals.exploits.rur = to_int((locals.unsafeItem.extract("to ", ".")).remove_char_last)
+                        end if  
+                        if not locals.unsafeItem.indexOf("port forwarding") == null then
+                            locals.portForwards = locals.unsafeItem.remove(" port forwarding configured from router to the target computer.")
+                            locals.exploits.rpf = to_int(((locals.unsafeItem.remove(" port forwarding configured from router to the target computer.")).remove("* ")))
+                        end if						
+                    end if
+                end for
+            locals.exploits.version = locals.metaLib.version
+            locals.allExploitData.push(locals.exploits)
+        end for
+    return locals.allExploitData
+end function
+// @startuml
+// title <color:purple>ExploitRequirements Class Diagram</color>
+//
+// class ExploitRequirements {
+//   .. <color:blue>Patch Status</color> ..
+//   + is_patched : boolean
+//
+//   .. <color:blue>Target Info</color> ..
+//   + address : string
+//   + variable : string
+//   + version : string
+//
+//   .. <color:blue>Activation Checks</color> ..
+//   + cra : boolean     // root active
+//   + cua : boolean     // user active
+//   + cga : boolean     // guest active
+//
+//   .. <color:blue>Thresholds</color> ..
+//   + rur : number      // required users registered
+//   + rpf : number      // required port forwards
+// }
+//
+// note right of ExploitRequirements
+//   * Defines conditions needed for exploit deployment
+//   * Includes patch status and system role activity
+//   * Thresholds must be met for successful trigger
+// end note
+//
+// @enduml
+
+// @startuml
+// title <color:purple>fetch_whois Function Overview</color>
+//
+// class fetch_whois {
+//   .. <color:blue>Input</color> ..
+//   + routerPublicIPAddress : string
+//
+//   .. <color:blue>Return</color> ..
+//   + returns : whoisInfo
+// }
+//
+// class whoisInfo {
+//   .. <color:blue>Standard Whois Fields</color> ..
+//   + admin : string
+//   + domain : string
+//   + email : string
+//   + phone : string
+//   + network : string
+//
+//   .. <color:blue>Error Handling</color> ..
+//   + error : string
+// }
+//
+// fetch_whois -right-> whoisInfo : creates instance of
+//
+// note bottom of whoisInfo
+//   * Contains IP registration and contact metadata
+//   * Fields populated from WHOIS lookup
+//   * On error, only `.error` is set
+// end note
+//
+// note bottom of fetch_whois
+//   * Validates that IP is public and well-formed
+//   * Rejects LAN addresses and malformed input
+//   * Uses `whois()` to extract structured details
+// end note
+//
+// @enduml
+
+// Pull whosis information from a public ip address
+	// @description **Description:**
+	// Return map with whois information
+	// @description ---
+	//
+	// @description **Parameters:**
+	// @param {string} routerPublicIPAddress
+	// @description - `routerPublicIPAddress`:`<string>`
+	//
+	// @description **Parameter Defaults:**
+	// @description - `none`
+	//
+	// @description **Return:**
+	// @return {map<string,string>}
+	// @description `map`:`whoisInfo`
+	// @description - `.admin`:`<string>` The administrative contacts' name
+	// @description - `.domain`:`<string>` The domain name of the ip address
+	// @description - `.email`:`<string>` The email address for the administrative contact
+	// @description - `.network`:`<string>` The network identifier (if any)
+	// @description - `.phone`:`<string>` The phone number for the administrative contract
+	// @description ---	
+	// @description - - `.error`:`<string>` {on error} will return obect with only this property
+	// @description ---
+	//    
+	// @description **Author:** Svarii
+	// @description **Version:** 0.0.1
+	// @description ---
+	// 
+	// @example whoisInfo = fetch_whois(params[0])
+	// @example
+	// print whoisInfo.domain
+	// @example
+	// print whoisInfo.admin
+	// @example
+	// print whoisInfo.email
+	// @example
+	// print whoisInfo.phone
+	// @example
+	// print whoisInfo.network
+fetch_whois = function(routerPublicIPAddress)
+	if not is_lan_ip(locals.routerPublicIPAddress) == true then
+		if is_valid_ip(routerPublicIPAddress) then
+			locals.whoisInfo = {"classID":"whoisInfo", "admin":"", "domain":"", "email":"", "network":"", "phone":"", "error":null}
+			locals.what = split(whois(locals.routerPublicIPAddress), "\n")
+			locals.whoisInfo.domain = str(split(locals.what[0], ":")[1]).trim
+			locals.whoisInfo.admin = str(split(locals.what[1], ":")[1]).trim
+			locals.whoisInfo.email = str(split(locals.what[2], ":")[1]).trim
+			locals.whoisInfo.phone = str(split(locals.what[3], ":")[1]).trim
+			if locals.what.len >= 5 then
+				locals.whoisInfo.network = str(split(locals.what[4], ":")[0]).trim
+			else
+				locals.whoisInfo.network = "[ UNKNOWN ]"
+			end if
+		else 
+			locals.whoisInfo = {"classID":"whoisInfo", "error":"Invalid Public IP Address Provided."}	
+		end if
+	else
+		locals.whoisInfo = {"classID":"whoisInfo", "error":"Needs Public IP, Provided Local IP."}
+	end if
+	locals.whoisInfo.error = false
+	return locals.whoisInfo
+end function
+
+
+fetch_activeuser = function()
+	locals.activeUserInfo = {"classID":"activeuserInfo", "user_name":active_user, "mail_address":user_mail_address, "bank_account":user_bank_number, "home_dir":home_dir}
+end function
+
+// Return true or false as a string
+        // @description **Description:**
+        // @description Convert a boolean value **(`true`|`false`)** | **(`0`|`1`)** into `<string>`: `"true"`|`"false"`
+        // @description ---
+        //
+        // @description **Parameters:**
+        // @param {flag} boolVal
+        // @description - `boolVal`:`<flag>`
+        //
+        // @description **Parameter Defaults:**
+        // @description - `none`
+        //
+        // @description **Return:** `string`: `"true"` | `"false"`
+        // @return {string}
+        // @description ---
+        //    
+        // @description **Author:** Svarii
+        // @description **Version:** 0.0.1
+        // @description ---
+        //
+        // @description ***footnotes***   
+        // @description Parameters are not checked for validity   
+        // @description - Any invalid values passed will return `null`
+        // @description - Negative numbers will return `"false"`
+        // @description ---        
+        //
+        // @example 
+        // print (bool_text("true")) //Output: null
+        // @example
+        // print (bool_text(true)) //Output: "true"
+        // @example
+        // print (bool_text(1)) //Output: "true"
+        // @example
+        // print (bool_text(0)) //Output: "false"
+        // @example
+        // print (bool_text(-1)) //Output: "false"
+        // @example
+        // print (bool_text(false)) //Output: "false"
+        // @example
+        // print (bool_text(object)) //Output: null
+bool_text = function(boolVal)
+        locals.boolText = {"yes":"true", "no":"false"}
+        if locals.boolVal < 0 then return locals.boolText.no
+        if locals.boolVal > 1 then return locals.boolText.yes
+        if locals.boolVal == 1 then return locals.boolText.yes
+        if locals.boolVal == 0 then return locals.boolText.no
+    return null
+end function
+
+// Highlight list item
+// @description **Description:**
+// @description Add a highlight to the specificed list index
+// @description ---
+//
+// @description **Parameters:**
+// @param {list<string>} menuList
+// @param {number} selectedItem
+// @param {string} [highlightcolor]
+// @param {string} [textColor]
+//
+// @description - `menuList`:`<list><string>`
+// @description - `selectedItem`:`<number>`
+// @description - `highlightcolor`:`<#HEXA / #RRGGBBAA>`
+// @description - `textColor`:`<string>`
+//
+// @description **Parameter Defaults:**
+// @description - `highlightcolor`:`#FFFF002C`
+//
+// @description **Return:**
+// @return {list<string>}
+// @description `list` List with marked index
+// @description ---
+//    
+// @description **Author:** Svarii
+// @description **Version:** 0.0.1
+// @description ---   
+highlight_list = function(menuList, selectedItem, highlightcolor = "#FFFF002C", textColor = null)
+    locals.outputMenu = []
+    for menuItem in locals.menuList
+        if locals.selectedItem == __menuItem_idx then
+            if locals.textColor == null then
+                locals.outputMenu.push(locals.menuItem.bold.mark(locals.highlightcolor))
+            else
+                locals.outputMenu.push(locals.menuItem.color(locals.textColor).mark(locals.highlightcolor))
+            end if
+        else
+            locals.outputMenu.push(locals.menuItem)
+        end if
+    end for
+    return locals.outputMenu
+end function
+
+// Changes index based on user_input
+// @description **Description:**
+// @description Increase or decrease index number based on user_input
+// @description ---
+//
+// @description **Parameters:**
+// @param {number} numberIndex
+// @param {string} userInput
+// @param {list<string><string>} [inputOption]
+//
+// @description - `numberIndex`:`<number>`
+// @description - `selectedItem`:`<number>`
+// @description - `inputOption`:`<list[string,string]>`
+//
+// @description **Parameter Defaults:**
+// @description - `inputOption`:`["UpArrow", "DownArrow"]`
+//
+// @description **Return:**
+// @return {number}
+// @description `number` The selected index number
+// @description ---
+//    
+// @description **Author:** Svarii
+// @description **Version:** 0.0.1
+// @description ---   
+user_navigation = function (numberIndex, userInput, inputOption = null)
+    if locals.inputOption == null then locals.inputOption = ["UpArrow", "DownArrow"]
+    indexChange = numberIndex
+    if locals.userInput == locals.inputOption[0] then
+        locals.indexChange = locals.indexChange - 1
+    end if
+    if locals.userInput == locals.inputOption[1] then
+        locals.indexChange = locals.indexChange + 1
+    end if
+    return locals.indexChange
+end function
+
+// Extracts the first IPv4 address found in a string
+// @description **Description:**
+// @description Scans a string for a valid IPv4 address and returns the first match.
+// @description Returns `null` if no valid IP address is found.
+// @description ---
+//
+// @description **Parameters:**
+// @param {string} inputString
+// @description - `inputString`:`string` | The text string to search for an IP address.
+//
+// @description **Parameter Defaults:**
+// @description - `none`
+//
+// @description **Return:**
+// @return {string | null}
+// @description `string` The first matching IPv4 address, or `null` if none is found.
+// @description ---
+//
+// @description **Notes:**
+// @description - Uses a regular expression to identify IPv4 patterns.
+// @description - Only the **first** valid match is returned.
+// @description ---
+//
+// @description **Author:** Svarii
+// @description **Version:** 0.0.1
+// @description ---
+//
+// @example 
+// print(extractIP("My IP is 192.168.1.5")) 
+// Output: 192.168.1.5
+//
+// @example 
+// print(extractIP("No IP here")) 
+// Output: null
+//
+// @example 
+// print(extractIP("IPs: 10.0.0.1, 172.16.0.1")) 
+// Output: 10.0.0.1
+extractIP = function(inputString)
+    locals.ipPattern = "\b(?:(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\b"
+    locals.matchResult = inputString.matches(locals.ipPattern)
+    if locals.matchResult.values.len > 0 then
+        return locals.matchResult.values[0]
+    else
+        return null
+    end if
+end function
+
+// Append to file
+// @description **Description:**
+// @description Appends data to an existing file, or creates a new file if file does not exist
+// @description ---
+//
+// @description **Parameters:**
+// @param {string} savePath
+// @description - `savePath`:`<string>`
+// @param {string} `saveFile`:`<string>`
+// @description - `saveFile`:`<string>`
+// @param {string} `newText`:`<string>`
+// @description - `newText`:`<string>`
+//
+// @description **Parameter Defaults:**
+// @description - `none`
+//
+// @description **Return:**
+// @return {void}
+// @description `void`
+// @description ---
+//    
+// @description **Author:** Svarii
+// @description **Version:** 0.0.1
+// @description ---
+//
+// @description ***footnotes***   
+// @description Parameters are not checked for validity   
+// @description ---        
+//
+// @example 
+// @example dataString = "0xFC45B2XR9:missspeling"
+// @example
+// file_append("/DatabaseDir", "addressData.db", dataString) //Appends dataString to file
+// @description ---  
+	file_append = function(savePath, saveFile, newText)
+		//********************************************
+		locals.fileContent = ""
+		locals.fileLocation = locals.savePath + "/" + locals.saveFile
+		//********************************************	
+		locals.hostComputer = get_shell.host_computer
+		locals.fileObj = locals.hostComputer.File(locals.fileLocation)
+		if not locals.fileObj then
+			locals.hostComputer.touch(locals.savePath, locals.saveFile)
+			locals.fileObj = locals.hostComputer.File(locals.fileLocation)
+		end if
+		//********************************************
+		//********************************************		
+		if locals.fileObj.has_permission("r") then
+			if locals.fileObj.has_permission("w") then
+				locals.fileContent = locals.fileObj.get_content
+				if locals.fileContent == null then
+					locals.fileObj.set_content(locals.newText)
+				else
+					locals.fileObj.set_content(locals.fileContent + locals.newText)
+				end if
+			else
+			print("Permission Error Saving Data to: " + locals.saveFile + " [No Write Permission]")
+			end if
+		else
+			print("Permission Error Saving Data to: " + locals.saveFile + " [No Read Permission]")
+		end if
+	end function
+// @startuml
+// start
+// :<color:purple>fileContent = ""</color>;
+// :<color:purple>fileLocation = savePath + "/" + saveFile</color>;
+// :<color:purple>hostComputer = get_shell.host_computer</color>;
+// :<color:purple>fileObj = hostComputer.File(fileLocation)</color>;
+// if (<color:blue>fileObj does not exist?</color>) then (<color:red>Yes</color>)
+//   :<color:purple>Create file: touch(savePath, saveFile)</color>;
+//   :<color:purple>fileObj = hostComputer.File(fileLocation)</color>;
+// endif
+// if (<color:blue>fileObj has both read and write permission?</color>) then (<color:green>Yes</color>)
+//   :<color:purple>fileContent = fileObj.get_content</color>;
+//   if (<color:blue>fileContent is null?</color>) then (<color:red>Yes</color>)
+//     :<color:purple>Set file content to newText</color>;
+//   else (<color:green>No</color>)
+//     :<color:purple>Append newText to existing content</color>;
+//   endif
+// else (<color:red>No Read/Write Permission</color>)
+//   :<color:red>Print permission error</color>;
+// endif
+// stop
+// @enduml
+
+// Delete a file
+// @description **Description:**
+// @description Delete a specified file if it has write permissions
+// @description ---
+//
+// @description **Parameters:**
+// @param {string} filePath
+// @description - `filePath`:`<string>`
+// @param {string} `fileName`:`<string>`
+// @description - `fileName`:`<string>`
+//
+// @description **Parameter Defaults:**
+// @description - `none`
+//
+// @description **Return:**
+// @return {boolean}
+// @description `boolean` `true`|`false` This indicates whether write permission could be found, this does not verify delete.
+// @description ---
+//    
+// @description **Author:** Svarii
+// @description **Version:** 0.0.1
+// @description ---
+//
+// @description ***footnotes***   
+// @description Only checks for write permission, does not verify file exists, or delete was sucessful  
+// @description Parameters are not checked for validity   
+// @description ---        
+//
+// @example
+// file_delete("/DatabaseDir", "addressData.db") //Deletes a file if write permission exists
+// @description ---  
+	file_delete = function(filePath, fileName)
+		locals.hostComputer = get_shell.host_computer
+		locals.fileLocation = locals.filePath + "/" + locals.fileName
+		locals.fileObj = locals.hostComputer.File(locals.fileLocation)
+		if locals.fileObj.has_permission("w") then
+			locals.fileObj.delete
+			return true
+		end if
+		return false
+	end function
+
+// Look for a file
+// @description **Description:**
+// @description Check to see if the specified file exists
+// @description ---
+//
+// @description **Parameters:**
+// @param {string} filePath
+// @description - `filePath`:`<string>`
+// @param {string} `fileName`:`<string>`
+// @description - `fileName`:`<string>`
+//
+// @description **Parameter Defaults:**
+// @description - `none`
+//
+// @description **Return:**
+// @return {boolean}
+// @description `boolean`:`true`|`false`
+// @description ---
+//    
+// @description **Author:** Svarii
+// @description **Version:** 0.0.1
+// @description ---
+//
+// @description ***footnotes***   
+// @description Parameters are not checked for validity   
+// @description ---        
+//
+// @example
+// file_exists("/DatabaseDir", "addressData.db") // return true if found, otherwise false
+// @description ---  		
+	file_exists = function(filePath, fileName)
+		locals.hostComputer = get_shell.host_computer
+		locals.fileLocation = locals.filePath + "/" + locals.fileName
+		locals.fileObj = locals.hostComputer.File(locals.fileLocation)
+		if not locals.fileObj then
+			return false
+		else
+			return true
+		end if		
+	end function
+
+// Create a new file
+// @description **Description:**
+// @description Create a new file at the specified path if it does not already exist
+// @description ---
+//
+// @description **Parameters:**
+// @param {string} filePath
+// @description - `filePath`:`<string>`
+// @param {string} `fileName`:`<string>`
+// @description - `fileName`:`<string>`
+//
+// @description **Parameter Defaults:**
+// @description - `none`
+//
+// @description **Return:**
+// @return {void}
+// @description `void`
+// @description ---
+//    
+// @description **Author:** Svarii
+// @description **Version:** 0.0.1
+// @description ---
+//
+// @description ***footnotes***   
+// @description file permissions are not checked
+// @description Parameters are not checked for validity   
+// @description ---        
+//
+// @example
+// file_new("/DatabaseDir", "addressData.db") //Creates a file at the specified location
+// @description ---  	
+	file_new = function(filePath, fileName)
+		locals.hostComputer = get_shell.host_computer
+		locals.fileLocation = locals.filePath + "/" + locals.fileName
+		locals.fileObj = locals.hostComputer.File(locals.fileLocation)
+		if not locals.fileObj then
+			locals.hostComputer.touch(locals.filePath, locals.fileName)
+			locals.fileObj = locals.hostComputer.File(locals.fileLocation)
+		end if
+		if locals.fileObj then
+			return true
+		else
+			return false
+		end if
+	end function
+// @startuml
+// start
+// :<color:purple>hostComputer = get_shell.host_computer</color>;
+// :<color:purple>fileLocation = filePath + "/" + fileName</color>;
+// :<color:purple>fileObj = hostComputer.File(fileLocation)</color>;
+// if (<color:blue>fileObj does not exist?</color>) then (<color:red>Yes</color>)
+//   :<color:purple>hostComputer.touch(filePath, fileName)</color>;
+//   :<color:purple>fileObj = hostComputer.File(fileLocation)</color>;
+// endif
+// if (<color:blue>fileObj exists?</color>) then (<color:green>Yes</color>)
+//   :<color:purple>return true</color>;
+//   stop
+// else (<color:green>No</color>)
+//   :<color:purple>return false</color>;
+//   stop
+// endif
+// @enduml	
+
+// @startuml
+// start
+// if (<color:blue>params.len < 1?</color>) then (<color:red>Yes</color>)
+//   :<color:purple>exit / print usage</color>;
+//   stop
+// else (<color:green>No</color>)
+// endif
+// if (<color:blue>params[0] == "-h" or params[0] == "--help"?</color>) then (<color:red>Yes</color>)
+//   :<color:purple>exit usage</color>;
+//   stop
+// else (<color:green>No</color>)
+// endif
+// if (<color:blue>params.len &lt; minReqParams?</color>) then (<color:red>Yes</color>)
+//   :<color:purple>exit usage</color>;
+//   stop
+// else (<color:green>No</color>)
+// endif
+// stop
+// @enduml
+
+// Require user to pass parameters
+// @description **Description:**
+// @description Specifies Usage Information and number of required paramters.
+// @description ---
+//
+// @description **Parameters:**
+// @param {string} usage - The name of the library to load.
+// @description - `usage`:`<string>`
+// @param {number} minReqParams - The directory where the library is located.
+// @description - `minReqParams`:`<number>`
+//
+// @description **Parameter Defaults:**
+// @description - `none`
+//
+// @description **Return:**
+// @return {void}
+// @example
+// force_params("myApp [ipAddress] [port#]", 2)
+// @description ---
+//    
+// @description **Author:** Svarii
+// @description **Version:** 0.0.1
+// @description ---    
+	force_params = function(usage, minReqParams)
+		if globals.params.len < 1 then exit locals.usage
+		if globals.params[0] == "-h" or globals.params[0] == "--help" then exit locals.usage
+		if globals.params.len < locals.minReqParams then exit locals.usage
+	end function
+
+// **Description:**
+// Caculates the recommended amount of ACKs to collect
+// @param {number} signalStrength - `signlaStrength`:`number`
+// @description ---
+//
+// @description **Parameters:**
+// @param {string} signalStrength - The name of the library to load.
+// @description - `signalStrength`:`number`
+// @description ---
+//
+// @description **Parameter Defaults:**
+// @description - `signalStrength`:`1`
+// @description ---   
+//
+// @description **Return:**
+// @return {number}
+// @description `number` Recommended number of ACKs to collect
+// @description ---   
+//    
+// @description **Author:** Svarii
+// @description **Version:** 0.0.1
+// @description ---    
+//
+// @example reqACK = calculate_acks(6) // Signal Strength 6%
+// @example
+// print(reqACK) // Output: 14286
+	get_acks = function(signalStrength = 1)
+		if not typeof(locals.signalStrength) == "number" then
+			locals.removePercent = locals.signalStrength.remove("%") //check for % in number string
+			locals.newNumber = typeof(to_int(locals.removePercent))
+			if not locals.newNumber == "number" then return null 
+			if locals.newNumber < 0 then return null
+			if locals.newNumber > 100 then return null
+			locals.signalStrength = locals.newNumber
+		end if
+		if locals.signalStrength <= 0 or locals.signalStrength > 100 then return null
+		return ceil(300000 / (locals.signalStrength + 15))
+	end function
+// @startuml
+// start
+// :<color:purple>signalStrength = 1 (default)</color>;
+// if (<color:blue>is signalStrength a number?</color>) then (<color:red>No</color>)
+//   :<color:red>return <b>null</b></color>;
+//   stop
+// else (<color:green>Yes</color>)
+// endif
+// if (<color:blue>is signalStrength > 0 and <= 100?</color>) then (<color:red>No</color>)
+//   :<color:red>return <b>null</b></color>;
+//   stop
+// else (<color:green>Yes</color>)
+// endif
+// :<color:purple>numofACK = ceil(300000 / signalStrength)</color>;
+// :<color:green>return <b>numofACK</b></color>;
+// stop
+// @enduml
+
+get_computer = function(username = null, password = null)
+    if not locals.username == null and not locals.password == null then
+        return get_shell(locals.username, locals.password).host_computer
+    else
+        return get_shell.host_computer
+    end if
+end function
+
+// Find Vulnerable Addresses
+// @description **Description:**
+// @description Scan a library for vulnerable addresses
+// @description ---
+//
+// @description **Parameters:**
+// @param {string} libLocation
+// @description - `libLocation`:`<string>` Remote IP Address or local absolute file location
+// @param {map<string,function>} metaxploitObject
+// @description - `metaxploitObject`:`<metaxploitLib>`
+// @param {flag} [remoteTarget]
+// @description - `remoteTarget`:`<flag>`
+// @param {number} [targetPort]
+// @description - `targetPort`:`<number>`
+//
+// @description **Parameter Defaults:**
+// @description - `remoteTarget`:`false`
+// @description - `targetPort`:`0`
+//
+// @description **Return:**
+// @return {list<string>}
+// @description `list`
+// @description ---
+//    
+// @description **Author:** Svarii
+// @description **Version:** 0.0.1
+// @description --- 
+//
+// @example libLocation = params[0] //absolute location
+// @example metax = include_lib("/lib/metaxploit.so")
+// @example
+// print get_exploit_address_list(libLocation, metax)
+//
+// @example 
+// @example ipAddress = params[0] //ip address
+// @example metax = include_lib("/lib/metaxploit.so")
+// @example 
+// print get_exploit_address_list(ipAddress, metax, true, 0) //targets router
+get_exploit_address_list = function(libLocation, metaxploitObject, remoteTarget = false, targetPort = 0)
+    locals.metax = locals.metaxploitObject
+		if locals.remoteTarget == false then
+        	locals.metaLib = locals.metax.load(locals.libLocation)
+		else
+			locals.netSession = locals.metax.net_use(locals.libLocation, locals.targetPort)
+			locals.metaLib = locals.netSession.dump_lib
+		end if
+		locals.libScanResult = locals.metax.scan(locals.metaLib)
+        return locals.libScanResult
+end function
+
+// Get Inbox Messages
+// @description **Description:**
+// @description Logs into the mail account and fetches inbox messages.
+// @description ---
+//
+// @description **Parameters:**
+// @param {string} [mailAddress]
+// @description - `mailAddress`:`string` | Optional. Defaults to `user_mail_address`
+// @param {string} [mailPass]
+// @description - `mailPass`:`string` | Optional. Defaults to `"mailpass"`
+//
+// @description **Parameter Defaults:**
+// @description - `mailAddress`:`user_mail_address`
+// @description - `mailPass`:`"mailpass"`
+//
+// @description **Return:**
+// @return {object}
+// @description `object` Inbox messages fetched from the mail server.
+// @description ---
+//
+// @description **Author:** Svarii
+// @description **Version:** 0.0.1
+// @description ---
+//
+// @example
+// inbox = get_inbox("user@example.com", "mypassword",)
+// print(inbox)
+    get_inbox = function(mailAddress = user_mail_address, mailPass = null)
+        if mailPass == null then return null
+            globals.metaMail = mail_login(locals.mailAddress, locals.mailPass)
+		return metaMail.fetch
+    end function
+
+// Get Overflow Object Owner
+    // @description **Description:**
+    // @description Determine the permission level of an object
+    // @description ---
+    //
+    // @description **Parameters:**
+    // @param {map<string,method>} overflowObject
+    // @description - `overflowObject`:`<object>` The object returned from the exploit
+    //
+    // @description **Return:**
+    // @return {string}
+    // @description `null` | `string` as `"root"`, `"guest"`, or `"{user_name}"`
+    // @description ---
+    //    
+    // @description **Author:** Svarii
+    // @description **Version:** 0.0.1
+    // @description --- 
+    //
+    // @example objectOwner = get_overflow_owner(overflowResult)
+get_overflow_owner = function(overflowObject)
+    locals.overflowOwner = null
+    locals.overflowObjectType = typeof(locals.overflowObject)
+    if locals.overflowObjectType == "file" then
+        return locals.overflowObject.owner
+    end if
+    if locals.overflowObjectType == "shell" or locals.overflowObjectType == "computer" then
+        if locals.overflowObjectType == "shell" then locals.rootFolder = locals.overflowObject.host_computer.File("/root")
+        if overflowObjectType == "computer" then locals.rootFolder = locals.overflowObject.File("/root")
+        if not locals.rootFolder.has_permission("w") == 0 then return "root"
+        if locals.overflowObjectType == "shell" then locals.homeFolders = locals.overflowObject.host_computer.File("/home").get_folders
+        if locals.overflowObjectType == "computer" then locals.homeFolders = locals.overflowObject.File("/home").get_folders
+        for userFolder in locals.homeFolders
+            if locals.userFolder.has_permission("w") then
+                locals.overflowOwner = locals.userFolder.name
+                if not locals.overflowOwner == "guest" then return locals.userFolder.name
+            end if
+        end for
+    end if
+    return locals.overflowOwner           
+end function
+
+// Generate a random IP address
+// @description **Description:**
+// Generate a single random ip address
+// @description ---
+//
+// @description **Parameters:**
+// @description - none 
+// @description ---
+//
+// @description **Return:**
+// @return {string}
+// @description `number` Randomly generated IP Address
+// @description ---   
+//    
+// @description **Author:** Svarii
+// @description **Version:** 0.0.1
+// @description ---    
+//
+// @example randomIP = get_random_ip
+// @example
+// print(randomIP) // Output: ###.###.###.###
+	get_random_ip = function()
+	locals.generateRandomOctet = function()
+    	locals.binaryString = ""
+	    for i in range(8, 1)
+	        // Convert the random float to a binary digit using a threshold:
+	        if rnd() >= 0.5 then
+	            locals.binaryString = locals.binaryString + "1"
+	        else
+	            locals.binaryString = locals.binaryString + "0"
+	        end if
+	    end for
+	    return (0 + to_int(locals.binaryString[0])) * 128 +
+	           (0 + to_int(locals.binaryString[1])) * 64 +
+	           (0 + to_int(locals.binaryString[2])) * 32 +
+	           (0 + to_int(locals.binaryString[3])) * 16 +
+	           (0 + to_int(locals.binaryString[4])) * 8 +
+    	       (0 + to_int(locals.binaryString[5])) * 4 +
+        	   (0 + to_int(locals.binaryString[6])) * 2 +
+	           (0 + to_int(locals.binaryString[7]))
+	end function
+    locals.ipString = ""
+    for i in range(4, 1)
+        locals.octet = locals.generateRandomOctet()
+        // Only append a dot if there is already an octet in ipString.
+        if locals.ipString != "" then
+            locals.ipString = locals.ipString + "."
+        end if
+        locals.ipString = locals.ipString + str(locals.octet)
+    end for
+    return locals.ipString
+	end function
+// @startuml
+// start
+// :<color:purple>Define generateRandomOctet function</color>;
+// :<color:purple>binaryString = ""</color>;
+// :<color:blue>For i = 1 to 8</color>;
+// repeat
+//   if (<color:blue>rnd() >= 0.5?</color>) then (<color:green>Yes</color>)
+//     :<color:purple>binaryString = binaryString + "1"</color>;
+//   else (<color:red>No</color>)
+//     :<color:purple>binaryString = binaryString + "0"</color>;
+//   endif
+// repeat while (next bit)
+// :<color:purple>Calculate octet = (bit0 * 128) + (bit1 * 64) + (bit2 * 32) + (bit3 * 16) + (bit4 * 8) + (bit5 * 4) + (bit6 * 2) + (bit7)</color>;
+// :<color:green>return octet</color>;
+//
+// :<color:purple>Initialize ipString = ""</color>;
+// :<color:blue>For i = 1 to 4</color>;
+// repeat
+//   :<color:purple>octet = generateRandomOctet()</color>;
+//   if (<color:blue>ipString != ""?</color>) then (<color:green>Yes</color>)
+//     :<color:purple>ipString = ipString + "."</color>;
+//   endif
+//   :<color:purple>ipString = ipString + str(octet)</color>;
+// repeat while (next octet)
+// :<color:green>return ipString</color>;
+// stop
+// @enduml	
+
+// Finds all LAN devices on the same subnet that are not routers
+// @description **Description:**
+// @description Determines which devices on a given router's LAN are **not routers themselves**.
+// @description Returns a list of device IPs that are part of the same subnet.
+// @description Returns `"Router Not Found"` if the input address does not map to a known router.
+// @description
+//
+// @description **Parameters:**
+// @param {string} address
+// @description - `string` The IP address to identify the target router.
+//
+// @description **Parameter Defaults:**
+// @description - `none`
+//
+// @description **Return:**
+// @return {list<string> | string}
+// @description `list<string>` A list of IP addresses on the same subnet that are not routers.
+// @description `string` The message `"router not found."` if no router is associated with the given address.
+// @description
+//
+// @description **Notes:**
+// @description - Filters out router IPs from the LAN device list.
+// @description - Uses `devices_lan_ip()` to get all LAN devices associated with a router.
+// @description
+//
+// @description **Author:** Brostrodamus
+// @description **Contributor:** Svarii
+// @description **Version:** 0.0.1
+// @description
+//
+// @example 
+// print(get_subnet_non_routers("192.168.0.1")) 
+// Output: ["192.168.0.2", "192.168.0.3"]
+//
+// @example 
+// print(get_subnet_non_routers("10.0.0.1")) 
+// Output: "router not found."
+get_subnet_non_routers = function(address, returnNonRouters = true, returnRouters = false)
+    locals.target_router = get_router(locals.address)
+    if locals.target_router == null then
+        return "router not found." 
+    end if
+
+    locals.devices = devices_lan_ip(locals.target_router)
+    locals.subnet = []
+
+    for ip in locals.devices
+    if locals.returnNonRouters == true then
+        if get_router(locals.ip) == null then
+            subnet.push(locals.ip)
+        end if
+    end if
+    if locals.returnRouters == true then
+        if typeof(get_router(locals.ip)) == "router" then
+            subnet.push(locals.ip)
+        end if
+    end if    
+    end for
+    return locals.subnet
+end function
+
+// Test if a object is null
+// @description **Description:**
+// Return `true` if item is null, `false` otherwise
+// @description ---
+//
+// @description **Parameters:**
+// @param {any} testObject
+// @description - `testObject` The item to check
+// @description ---
+//
+// @description **Default Parameters:**
+// @description - none
+//
+// @description ---
+//
+// @description **Return:** `boolean`:`true`|`false`
+// @return {boolean} 
+// @description ---   
+//    
+// @description **Author:** Svarii
+// @description **Version:** 0.0.1
+// @description ---    
+//
+// @example nullItem = null
+// @example notNull = "A string"
+// @example
+// print is_null(nullItem) // Output: 1
+// @example
+// print is_null(notNull) // Output: 0
+is_null = function(testObject)
+    if locals.testObject == null then
+        return true
+    else
+        return false
+    end if
+end function
+// @startuml
+// start
+// if (<color:blue>testObject == null?</color>) then (<color:green>Yes</color>)
+//   :<color:purple>return true</color>;
+//   stop
+// else (<color:blue>No</color>)
+//   :<color:purple>return false</color>;
+//   stop
+// endif
+// @enduml
+
+// Check if object matches specified type
+// @description **Description:**
+// @description Check if the object passed is of the specified type and return a boolean answer
+// @description ---
+//
+// @description **Parameters:**
+// @param {any} object - The name of the library to load.
+// @description `object`:`any`
+// @param {string} objectType - The type expected
+// @description `objectType`:`string`
+// @description ---
+//
+// @description **Default Parameters:**
+// @description - none
+// @description ---
+//
+// @description **Links:**
+// @description [typeof Documentation](https://documentation.greyscript.org/#GENERAL_TYPEOF) List of standard object types
+// @description ---
+//
+// @description **Return:**
+// @return {boolean} 
+// @description `boolean`:`true`|`false` Whether or not the testObject was of the specified type
+// @description ---   
+//    
+// @description **Author:** Svarii
+// @description **Version:** 0.0.1
+// @description ---    
+//
+// @example
+// print is_typeof(cryptoLibObject, "cryptoLib")  //Output: true
+// @example
+// print is_typeof(metaxploitLibObject, "metaxploitLib") //Output: true
+// @example
+// print is_typeof(metaxploitLibObject, "cryptoLib") //Output: false
+	is_typeof = function(testObject, objectType)
+			if not typeof(locals.testObject) == locals.objectType then return false
+			return true
+	end function
+// @startuml
+// start
+// if (<color:blue>is typeof(object) of the specified type</color>) then (<color:red>No</color>)
+//   :<color:purple>return false</color>;
+//   stop
+// else (<color:green>Yes</color>)
+//   :<color:purple>return true</color>;
+//   stop
+// endif
+// @enduml	
+
+kill_procs = function(computerObject = get_shell.host_computer, pid = null, killRoot = false)
+termItem = function(termProc)
+	computerObject.close_program(locals.termProc)							
+end function
+if not pid == null then
+	locals.computerObject.close_program(locals.pid)
+else
+	locals.procs = split(get_shell.host_computer.show_procs, char(10), 1)[1:]
+	for proc in range(1, (locals.procs).len - 1)
+		locals.procSections = split(proc, char(32))
+		if not locals.procSections[0] == "root" then
+			locals.computerObject.close_program(locals.procSections[1])					
+		else if locals.procSections[0] == "root" and locals.killRoot == true then
+			termItem(locals.procSections[1])	
+		end if
+		if locals.procSections[0] == "root" then
+			termItem(locals.procSections[1])				
+		end if
+	end for
+end if
+end function
+
+// load a library with 
+// @description **Description:**
+// Loads a library from the lib directory, optionally specifiy directory, optionally verify type
+// @description ---
+// 
+// @description **Links:**
+// [Default type list](https://documentation.greyscript.org/#GENERAL_TYPEOF)
+// @description ---
+// 
+// @description **Parameters:**
+// @param {string} libName
+// @param {string} [libDir]
+// @param {string} [libType]
+// @description - `libName` (**string**): The file name of the library to scan.
+// @description - `libDir` (**string**, *optional*): The directory where the library is located.
+// @description - `libType` (**string**, *optional*): The expected type of the library.
+//
+// @description **Return:** `objectLibrary` | `null`
+// @return {objectLibrary | null}
+// @return {objectLibrary} 
+// @description ---   
+// 
+// @description **Author:** Svarii
+// @description **Version:** 0.0.1
+// @description ---    
+//
+// @description *footnotes*
+// @description * `libName` must be full filename including extension
+// @description * `libDir` should not have trailing slash
+// @description * `libType` is case sensitive
+// @description ---
+// 
+// @example lib = load_lib                                              //Load metaxploit.so from /lib directory
+// @example lib = load_lib("metaxploit.so")                             //Load a library without specifying type
+// @example lib = load_lib("customLib.so", "/altLib")                   //Load a library from specified directory
+// @example lib = load_lib("crypto.so", "/lib", "cryptoLib")            //Load a library with a specified type (null on type mismatch)
+load_lib = function(libName = "metaxploit.so", libDir = "/lib", libType = "")
+    locals.libLocation = locals.libDir + "/" + locals.libName
+    if locals.libName == "" then
+        return null
+    end if
+    locals.lib = include_lib(locals.libLocation)
+        if not typeof(locals.lib) == null then
+            if locals.libType == "" then
+                return locals.lib
+            else if typeof(locals.lib) == locals.libType then
+                return locals.lib
+			else
+				return null
+            end if
+        else
+            return null
+        end if
+end function
+
+// Return Network Devices in a list
+// @description **Description**
+// @description Pull network devices from host computer and return a list of network device information as lists
+// @description ---
+//
+// @description **Parameters:**
+// @param {string} [user]]
+// @param {string} [pass]
+// @description - `user` (**string**, *optional*): The username to use for access
+// @description - `pass` (**string**, *optional*): The password to use for access
+// @description ---
+//
+// @description **Default Parameters:**
+// @description - none
+//
+// @return {list<list<string>>}
+// @description **Return**
+// `list[list[string, string, string]]`:`[adaptor, model, monitor_enabled]`
+// @description ---    
+//    
+// @description **Author:** Svarii
+// @description **Version:** 0.0.1
+// @description ---    
+	network_device_list = function(user = "", pass = "")
+		locals.networkDevices = split(get_shell(locals.user, locals.pass).host_computer.network_devices, char(10))
+		locals.networkDeviceList = []
+		for device in locals.networkDevices
+			if locals.device then locals.networkDeviceList.push(split(locals.device, " "))
+		end for
+		return locals.networkDeviceList
+	end function
+// @startuml
+// start
+// :<color:purple>networkDevices = split(get_shell(user, pass).host_computer.network_devices, char(10))</color>;
+// :<color:purple>networkDeviceList = []</color>;
+// :<color:blue>For each device in networkDevices</color>;
+// repeat
+//   if (<color:blue>device exists?</color>) then (<color:green>Yes</color>)
+//     :<color:purple>Push split(device, " ") into networkDeviceList</color>;
+//   endif
+// repeat while (another device exists)
+// :<color:green>return networkDeviceList</color>;
+// stop
+// @enduml
+
+// Parse Inbox Messages
+// @description **Description:**
+// @description Parses a list of mail IDs using a global `metaMail` object and extracts structured message data.
+// @description Each parsed message includes: `id`, `from`, `subject`, `body`
+// @description ---
+//
+// @description **Parameters:**
+// @param {list<string>} mailIDList
+// @description - `mailIDList`:`<list<string>>` A list of message IDs to parse.
+//
+// @description **Parameter Defaults:**
+// @description - `none`
+//
+// @description **Return:**
+// @return {list<object>}
+// @description `list<object>` A list of parsed mail objects with the structure:
+// @description - `id`: Message ID
+// @description - `from`: Sender
+// @description - `subject`: Subject line
+// @description - `body`: Full body text of the email
+// @description ---
+//
+// @description **Author:** Svarii
+// @description **Version:** 0.0.1
+// @description ---
+//
+// @example
+// mailIDs = ["msgid-001", "msgid-002"]
+// parsed = parse_inbox(mailIDs)
+// print(parsed[0].subject)  // Output: "Subject line here"
+parse_inbox = function(mailIDList)
+		locals.mailObjects = []
+		locals.bodyText = ""
+        for mailList in locals.mailIDList
+			locals.mail = new{"id":"", "from":"", "subject":"", "summary":"", "body":""}
+			locals.rawMail = globals.metaMail.read(locals.mailList)
+			locals.segments = (locals.rawMail.split(char(10))).crop
+            locals.mail.from = locals.segments[0][6:]
+            locals.mail.subject = locals.segments[1][9:]
+            locals.segments.remove(0) // remove from
+            locals.segments.remove(0) // remove subject
+			locals.mail.id = locals.mailList
+            locals.mail.body = locals.segments
+			locals.mailObjects.push(locals.mail)
+        end for
+        return locals.mailObjects
+    end function
+
+
+// Get name of program *{self}*
+// @description **Description**
+// @description Return a string with the name of the file that is running this script
+// @description ---
+//
+// @description **Parameters:**
+// @param `none`]
+//
+// @description **Default Parameters:**
+// @description - none
+// @description ---
+//
+// @return {string}
+// @description **Return**
+// `string`:`The name of the program running`
+// @description ---    
+//    
+// @example
+// programName = program_name
+//
+// @description **Author:** Svarii
+// @description **Version:** 0.0.1
+// @description ---    
+	program_name = function()
+		locals.splitVal = program_path.split("/")
+		locals.splitVal.reverse
+		return trim(locals.splitVal[0])
+	end function
+    
+// **Description:**
+// Get name of program *{self}*
+// @description **Description**
+// @description Split Unsafe Check Results into Individual Exploit Results and return list of UnsafeCheck strings
+// @description ---
+//
+// @description **Parameters:**
+// @param {string} scanResults - The name of the library to load.
+// @description - `scanResults` : `string` result from `fetch_exploit_requirements()`
+//
+// @description **Default Parameters:**
+// @description - none
+// @description ---
+//
+// @return {list <string>}
+// @description **Return**
+// `list`:`string`
+// @description ---    
+// 
+// @description **Author:** Svarii
+// @description **Version:** 0.0.1
+// @description ---    
+//   
+// @example libLocation = "/lib/aptclient.so"
+// @example metax = include_lib("/lib/metaxploit.so")
+// @example metaLib = metax.load(locals.libLocation)
+// @example exploitMem = find_exploitable_addresses(libLocation, metaxploitObject), libLocation, metaxploitObject)
+// @example
+// unsafeCheckList = unsafe_check_list(fetch_exploit_requirments(exploitMem)
+	unsafe_check_list = function(scanResults)
+		locals.scanResults = locals.scanResults.remove("decompiling source..." + char(10) + "searching unsecure values..." + char(10))
+		locals.unsafeCheckList = locals.scanResults.split(char(10)*2)
+		return locals.unsafeCheckList
+	end function
+
+        //@description **Description:** Convert list of email strings in to list email of objects
+    // @description **Parameters:** `list`:`metaMail.fetch`  
+    // @param {list<maps>}
+    // @description **Return:**
+    // @return {list<maps>}
+    // @description 
+    create_emailObjects = function(emailTextList)
+        locals.objectList = []
+        for emailText in emailTextList
+            locals.email = new {"classID":"eMail", "mailID": "", "from":"", "subject":"", "body":""}
+            locals.email.mailID = (emailText.split(char(10)).crop)[0][8:]
+            locals.email.from = (emailText.split(char(10)).crop)[1][6:]
+            locals.email.subject = (emailText.split(char(10)).crop)[2][9:]
+            locals.email.body = (emailText.split(char(10)).crop)
+            locals.objectList.push(locals.email)
+        end for
+        return locals.objectList
+    end function
+
+    // Extract the text between the first found indexies of the given start and end strings        
+    // @description **Description:** Extract the text between the first found bold tag if no paramaters provided
+    // @description ---
+    // @description **Parameters:**
+    // @param {string} [tagStart = "<b>""]
+    // @description `tagStart`:`string`
+    // @param {string} [tagEnd = "</b>"]
+    // @description `tagEnd`:`string`
+    // @description ---
+    // @return {string or null}
+    // @example newString = "<b>0x53C737</b>"
+    // @example result = newString.extract("<b>", "</b>")
+    // @example print(result); // Output: 0x53C737   
+string.extract = function(tagStart = "<b>", tagEnd = "</b>")
+    locals.startIndex = self.indexOf(locals.tagStart) + (locals.tagStart.len)
+    locals.endIndex = (self.indexOf(locals.tagEnd) - (locals.tagEnd.len - locals.tagStart.len)) + 1
+    return slice(self, locals.startIndex, locals.endIndex)
+end function
+// @startuml
+    // start
+    // :<color:purple>startIndex = tagStart</color>;
+    // :<color:purple>endIndex = tagEnd</color>;
+    // :<color:green>return slice(self, startIndex, endIndex)</color>;
+    // stop
+    // @enduml        
